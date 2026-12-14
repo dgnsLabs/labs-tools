@@ -20,6 +20,9 @@
   var AVC_CODEC = 'avc1.42001f'; // H.264 Baseline (720p)
   var AUDIO_RATE = 44100;
   var AUDIO_BITS = 128000;
+  var FFMPEG_CORE_URL = U.vendor('vendor/ffmpeg/ffmpeg-core.js');
+  var FFMPEG_WASM_URL = U.vendor('vendor/ffmpeg/ffmpeg-core.wasm');
+  var OFFLINE_DOWNLOAD_HINT = '오프라인에서 기본 변환 파일을 불러오지 못했어요. 인터넷에 연결한 뒤 다시 시도해 주세요.';
 
   var VF = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2';
 
@@ -414,14 +417,17 @@
   async function openFFmpegInput(file, hooks, state) {
     hooks.stage('변환 도구 준비 중…');
     state.failureHint = '변환 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
-    var FFmpegWASM = await U.ensureLib('ffmpeg');
-    if (!hooks.alive()) throw new Error('aborted');
-    var ff = new FFmpegWASM.FFmpeg();
-    state.ffmpeg = ff;
-    await ff.load({
-      coreURL: U.vendor('vendor/ffmpeg/ffmpeg-core.js'),
-      wasmURL: U.vendor('vendor/ffmpeg/ffmpeg-core.wasm')
-    });
+    var ff;
+    try {
+      var FFmpegWASM = await U.ensureLib('ffmpeg');
+      if (!hooks.alive()) throw new Error('aborted');
+      ff = new FFmpegWASM.FFmpeg();
+      state.ffmpeg = ff;
+      await ff.load({ coreURL: FFMPEG_CORE_URL, wasmURL: FFMPEG_WASM_URL });
+    } catch (error) {
+      if (hooks.alive() && !navigator.onLine) state.failureHint = OFFLINE_DOWNLOAD_HINT;
+      throw error;
+    }
     if (!hooks.alive()) throw new Error('aborted');
 
     var ext = (/\.[a-z0-9]+$/i.exec(file.name || '') || ['.mp4'])[0].toLowerCase();
@@ -520,6 +526,7 @@
 
       '<div class="panel tight">' +
       '<p class="vod-lead">업로드 규격(HD 720p MP4 · 400MB 이하)에 맞춰 자동으로 변환해 드려요.</p>' +
+      '<p class="hint" id="vod-offline" role="status">기본 변환 방식은 처음 사용할 때 인터넷 연결이 필요해요.</p>' +
       '<div class="chips" style="margin-top:9px">' +
       '<span class="chip">HD 720p</span><span class="chip">MP4</span><span class="chip">400MB 이하</span>' +
       '</div>' +
@@ -594,8 +601,36 @@
     var pctEl = $('#vod-pct', root);
     var noteEl = $('#vod-note', root);
     var resultEl = $('#vod-result', root);
+    var offlineEl = $('#vod-offline', root);
 
     var state = { file: null, ffmpeg: null, running: false, alive: false, meta: null, resultURL: null };
+    var offlineCheck = 0;
+
+    async function refreshOfflineStatus() {
+      var check = ++offlineCheck;
+      var saved = false;
+      if (navigator.serviceWorker?.controller && window.caches) {
+        try {
+          var options = { cacheName: 'labs-tools-media-v1' }; // Runtime cache in sw.js.
+          var files = await Promise.all([
+            caches.match(FFMPEG_CORE_URL, options),
+            caches.match(FFMPEG_WASM_URL, options)
+          ]);
+          saved = files.every(function (response) { return response && response.ok; });
+        } catch (error) { /* Cache Storage may be unavailable. */ }
+      }
+      if (check !== offlineCheck) return;
+      var message = saved ? '기본 변환 파일이 저장되어 오프라인에서도 사용할 수 있어요.' :
+        navigator.onLine ? '기본 변환 방식은 처음 사용할 때 인터넷 연결이 필요해요.' :
+        '현재 오프라인이며 기본 변환 파일이 준비되지 않았어요. 기기에서 처리할 수 있는 영상만 변환할 수 있어요.';
+      if (offlineEl.textContent !== message) offlineEl.textContent = message;
+    }
+
+    window.addEventListener('online', refreshOfflineStatus);
+    window.addEventListener('offline', refreshOfflineStatus);
+    window.addEventListener('focus', refreshOfflineStatus);
+    navigator.serviceWorker?.addEventListener('controllerchange', refreshOfflineStatus);
+    refreshOfflineStatus();
 
     function selectedTarget() {
       if (sizeMode.value === 'original') return Math.min(state.file.size, TARGET_BYTES);
@@ -891,6 +926,7 @@
         if (document.activeElement === stopBtn) goBtn.focus();
         stopBtn.hidden = true;
         closeFFmpeg(state);
+        refreshOfflineStatus();
       }
     }
 

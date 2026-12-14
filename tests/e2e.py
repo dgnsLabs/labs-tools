@@ -179,7 +179,7 @@ def part_static():
         sw = r.read().decode()
     check("sw precaches app shell", "./index.html" in sw and "./vendor/pdf.min.js" in sw)
     check("sw precaches mp4 muxer", "./vendor/mp4-muxer.mjs" in sw)
-    check("sw cache is v1.4.0", "labs-tools-app-v1.4.0" in sw, sw[:120])
+    check("sw cache is v1.4.1", "labs-tools-app-v1.4.1" in sw, sw[:120])
 
     with urllib.request.urlopen(BASE + "/vendor/qrcode.min.js") as r:
         head = r.read(200).decode("utf-8", "ignore")
@@ -202,10 +202,20 @@ def part_ui(page):
     check("home spec strip is Korean", "도구" in home and "서버 전송" in home and "없음" in home, home[:200])
     check("home has no developer labels",
           not any(w in home for w in ("Offline Utility Suite", "TRANSFER", "INSTALL", "Index", "TOOLS")), home[:200])
-    check("home shows version 1.4.0", "v1.4.0" in home, home[-160:])
+    check("home shows version 1.4.1", "v1.4.1" in home, home[-160:])
     check("card tags are Korean", "[사진]" in home and "[영상]" in home and "[링크]" in home, home[:300])
     check("card tags keep NEW badge", "NEW" in home)
     shot(page, "01-home.png", True)
+
+    zoom_page = page.context.new_page()
+    try:
+        zoom_page.goto(BASE + "/")
+        zoom_page.wait_for_selector(".hero h1")
+        pinch(zoom_page, 195, 220, 60, 200)
+        zoom_page.wait_for_function("visualViewport.scale > 1.2", timeout=5000)
+        check("mobile home supports pinch zoom", zoom_page.evaluate("visualViewport.scale") > 1.2)
+    finally:
+        zoom_page.close()
 
     tools = ["exif", "url", "pdf", "compress", "qr", "resize", "watermark", "vod"]
     for tid in tools:
@@ -499,6 +509,21 @@ def part_url(page):
     check("youtube keeps timestamp", cleaned[2] == "https://youtu.be/dQw4w9WgXcQ?t=42", cleaned[2])
     check("naver keeps logNo", "logNo=223456" in cleaned[3], cleaned[3])
     shot(page, "02-url-result.png", True)
+
+    page.fill("#url-in", "\n".join([
+        "https://example.com/player?src=movie.mp4&source=app&ref=a%20b&si=2&src=backup.mp4&%55TM_Source=share",
+        "https://example.com/search?q=a%20b&flag&constructor=x&feature=filter",
+        "https://www.coupang.com/vp/products/123?page=2&rating=5&lptag=track",
+        "https://youtube.com.example/watch?v=abc&si=section",
+    ]))
+    page.click("#clean-btn")
+    cleaned = page.eval_on_selector_all("[data-cleaned]", "els => els.map(e => e.dataset.cleaned)")
+    check("tracking cleanup preserves functional queries and their encoding", cleaned == [
+        "https://example.com/player?src=movie.mp4&source=app&ref=a%20b&si=2&src=backup.mp4",
+        "https://example.com/search?q=a%20b&flag&constructor=x&feature=filter",
+        "https://www.coupang.com/vp/products/123?page=2&rating=5",
+        "https://youtube.com.example/watch?v=abc&si=section",
+    ], str(cleaned))
 
     # no tracking params → message
     page.fill("#url-in", "https://example.com/a?x=1")
@@ -1465,6 +1490,7 @@ def part_offline(page, context):
         page.reload(wait_until="networkidle")
         page.wait_for_timeout(800)
     check("sw controls page", page.evaluate("() => !!navigator.serviceWorker.controller"))
+    page.evaluate("() => caches.delete('labs-tools-media-v1')")
 
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
@@ -1479,6 +1505,26 @@ def part_offline(page, context):
     check("tool works offline", cleaned == "https://www.instagram.com/p/XYZ/", str(cleaned))
     shot(page, "12-offline.png", True)
 
+    page.goto(BASE + "/#/tool/vod")
+    notice = page.locator("#vod-offline")
+    page.wait_for_function("document.querySelector('#vod-offline')?.textContent.includes('현재 오프라인')")
+    check("cold VOD cache explains the offline limitation", "준비되지 않았어요" in notice.inner_text())
+
+    context.set_offline(False)
+    page.wait_for_function("document.querySelector('#vod-offline').textContent.includes('처음 사용할 때')")
+    check("VOD notice updates on reconnect", "인터넷 연결이 필요해요" in notice.inner_text())
+    os.makedirs(FIX, exist_ok=True)
+    sample = make_vod_sample(page, False)
+
+    context.set_offline(True)
+    page.wait_for_function("document.querySelector('#vod-offline').textContent.includes('저장되어 오프라인')")
+    check("warm VOD cache reports offline availability", "저장되어 오프라인" in notice.inner_text())
+    page.evaluate("() => { window.VideoEncoder = undefined; }")
+    page.set_input_files("#vod-file", sample)
+    page.click("#vod-go")
+    page.wait_for_selector("#vod-save", timeout=90000)
+    check("cached FFmpeg converts completely offline",
+          page.get_attribute("#tool-vod", "data-engine") == "ffmpeg")
     context.set_offline(False)
 
 

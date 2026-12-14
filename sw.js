@@ -5,7 +5,7 @@
    ============================================================ */
 'use strict';
 
-var APP_CACHE = 'labs-tools-app-v1.4.0';
+var APP_CACHE = 'labs-tools-app-v1.4.1';
 var MEDIA_CACHE = 'labs-tools-media-v1';
 var KEEP = [APP_CACHE, MEDIA_CACHE];
 
@@ -95,7 +95,7 @@ self.addEventListener('fetch', function (event) {
       var hit = await cache.match(req);
       if (hit) return hit;
       var res = await fetch(req);
-      if (res && res.ok) cache.put(req, res.clone()).catch(function () {});
+      if (res && res.ok) await cache.put(req, res.clone()).catch(function () {});
       return res;
     })());
     return;

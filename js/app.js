@@ -96,13 +96,13 @@
       '<section class="home">' +
       '<div class="hero">' +
       '<p class="hero-eyebrow"><span>오프라인 생활 도구</span><span class="rule"></span>' +
-      '<span class="hero-ver">v1.4.0</span></p>' +
+      '<span class="hero-ver">v1.4.1</span></p>' +
       '<h1>Labs Tools</h1>' +
       '<p>서버 없이, 폰에서 바로 쓰는 8가지 도구. 사진·PDF·링크·영상을 기기 안에서만 처리합니다.</p>' +
       '</div>' +
       '<dl class="spec-strip">' +
       '<div><dt>도구</dt><dd>8개</dd></div>' +
-      '<div><dt>인터넷 없이</dt><dd>사용 가능</dd></div>' +
+      '<div><dt>오프라인</dt><dd>지원</dd></div>' +
       '<div><dt>서버 전송</dt><dd>없음</dd></div>' +
       '</dl>' +
       '<div class="grid-head"><span>도구 목록</span><span>01 — 08</span></div>' +
@@ -111,10 +111,11 @@
       '<p class="note-label">앱처럼 쓰기</p>' +
       '<p><strong>홈 화면에 추가하면 앱처럼 열립니다.</strong> 브라우저 메뉴에서 ' +
       '<b>“홈 화면에 추가”</b>를 누르면 주소창 없이 전체 화면으로 실행되고, ' +
-      '한 번 열어 두면 인터넷 없이도 동작합니다.</p>' +
+      '처음 연결했을 때 도구가 저장되면 오프라인에서도 사용할 수 있어요. ' +
+      '영상의 기본 변환 방식은 처음 사용할 때 인터넷 연결이 필요해요.</p>' +
       '<div id="install-slot"></div>' +
       '</div>' +
-      '<footer>v1.4.0 · 모든 변환은 이 브라우저 안에서만 이루어지며 파일은 어디에도 전송되지 않습니다.</footer>' +
+      '<footer>v1.4.1 · 모든 변환은 이 브라우저 안에서만 이루어지며 파일은 어디에도 전송되지 않습니다.</footer>' +
       '</section>';
   }
 

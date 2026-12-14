@@ -7,26 +7,19 @@
   var $ = U.$;
 
   // Exact parameter names (compared lowercase) that only exist for tracking.
-  var TRACK_EXACT = {
-    gclid: 1, gclsrc: 1, dclid: 1, wbraid: 1, gbraid: 1, yclid: 1, twclid: 1, ttclid: 1,
-    fbclid: 1, msclkid: 1, li_fat_id: 1, mibextid: 1, fb_action_ids: 1, fb_action_types: 1,
-    fb_source: 1, fb_ref: 1, _rdr: 1, mc_cid: 1, mc_eid: 1, _ga: 1, _gl: 1, _hsenc: 1,
-    _hsmi: 1, hsctatracking: 1, vero_id: 1, vero_conv: 1, wickedid: 1, dm_i: 1, epik: 1,
-    igsh: 1, igshid: 1, ref: 1, ref_src: 1, ref_url: 1, referrer: 1, referral: 1,
-    source: 1, src: 1, subid: 1, sub_id: 1, lptag: 1, wtime: 1, spm: 1, scm: 1,
-    si: 1, pp: 1, feature: 1, share: 1, share_id: 1, mkt_tok: 1, trk: 1, trkcampaign: 1,
-    oly_enc_id: 1, oly_anon_id: 1, __twitter_impression: 1, s_cid: 1, cmp: 1,
-    mtm_campaign: 1, mtm_source: 1, mtm_medium: 1, mtm_content: 1, mtm_keyword: 1,
-    _branch_match_id: 1, _branch_referrer: 1, irclickid: 1, affiliate_id: 1,
-    sa: 1, ved: 1, usg: 1, opi: 1, sclient: 1, ei: 1,  // google search share
-    is_from_webapp: 1, sender_device: 1, share_app_id: 1, share_link_id: 1, share_item_id: 1,
-    _t: 1, _r: 1
-  };
-  var TRACK_PREFIX = ['utm_', 'pk_', 'mtm_', 'hsa_', 'sc_', 'vero_'];
+  var TRACK_EXACT = new Set([
+    'gclid', 'gclsrc', 'dclid', 'wbraid', 'gbraid', 'yclid', 'twclid', 'ttclid',
+    'fbclid', 'msclkid', 'li_fat_id', 'mibextid', 'fb_action_ids', 'fb_action_types',
+    'fb_source', 'fb_ref', 'mc_cid', 'mc_eid', '_ga', '_gl', '_hsenc', '_hsmi',
+    'hsctatracking', 'vero_id', 'vero_conv', 'wickedid', 'dm_i', 'mkt_tok',
+    'oly_enc_id', 'oly_anon_id', '__twitter_impression', '_branch_match_id',
+    '_branch_referrer', 'irclickid'
+  ]);
+  var TRACK_PREFIX = ['utm_', 'pk_', 'mtm_', 'hsa_', 'vero_'];
 
   function isTracking(key) {
     var k = key.toLowerCase();
-    if (TRACK_EXACT[k]) return true;
+    if (TRACK_EXACT.has(k)) return true;
     for (var i = 0; i < TRACK_PREFIX.length; i++) {
       if (k.indexOf(TRACK_PREFIX[i]) === 0) return true;
     }
@@ -35,7 +28,7 @@
 
   // Hosts with extra one-off tracking keys.
   var HOST_KEYS = {
-    'coupang.com': ['lptag', 'subid', 'wtime', 'spec', 'rating', 'page'],
+    'coupang.com': ['lptag', 'subid', 'wtime'],
     'youtube.com': ['si', 'pp', 'feature', 'kw'],
     'youtu.be': ['si', 'feature'],
     'instagram.com': ['igsh', 'igshid', 'utm_source'],
@@ -48,14 +41,12 @@
     'google.com': ['sa', 'ved', 'usg', 'opi', 'sclient', 'ei', 'gclid']
   };
 
-  function hostKey(hostname) {
-    var h = hostname.replace(/^www\./, '').toLowerCase();
-    var parts = h.split('.');
-    for (var i = 0; i < parts.length - 1; i++) {
-      var cand = parts.slice(i).join('.');
-      if (HOST_KEYS[cand]) return cand;
-    }
-    return h;
+  function hostTrackingKeys(hostname) {
+    var h = hostname.toLowerCase().replace(/\.$/, '');
+    var domain = Object.keys(HOST_KEYS).find(function (key) {
+      return h === key || h.endsWith('.' + key);
+    });
+    return domain ? HOST_KEYS[domain] : [];
   }
 
   function cleanOne(raw) {
@@ -70,24 +61,16 @@
     }
     if (!/^https?:$/.test(url.protocol)) return { ok: false, input: raw };
 
-    var removed = [];
-    var params = new URLSearchParams(url.search);
-    var keys = Array.from(params.keys());
-    var hk = hostKey(url.hostname);
-    var hostExtra = HOST_KEYS[hk] || [];
-
-    keys.forEach(function (k) {
-      var lower = k.toLowerCase();
-      var extra = hostExtra.some(function (x) { return x.toLowerCase() === lower; });
-      if (isTracking(k) || extra) {
-        if (removed.indexOf(k) === -1) removed.push(k);
-        params.delete(k);
-      }
+    var removed = new Set();
+    var hostExtra = hostTrackingKeys(url.hostname);
+    // Decode keys for matching and keep the original encoding of retained pairs.
+    var pairs = url.search.slice(1).split('&').filter(function (pair) {
+      var key = new URLSearchParams('?' + pair).keys().next().value;
+      if (key === undefined || (!isTracking(key) && !hostExtra.includes(key.toLowerCase()))) return true;
+      removed.add(key);
+      return false;
     });
-
-    // Rebuild query (URLSearchParams keeps the remaining order/encoding).
-    var qs = params.toString();
-    url.search = qs ? '?' + qs : '';
+    if (removed.size) url.search = pairs.length ? '?' + pairs.join('&') : '';
 
     // Fragment that is purely tracking (e.g. #utm_source=...).
     if (url.hash && url.hash.length > 1) {
@@ -107,8 +90,8 @@
       ok: true,
       input: raw,
       cleaned: out,
-      removed: removed,
-      changed: removed.length > 0 || out !== s,
+      removed: Array.from(removed),
+      changed: out !== s,
       host: url.hostname
     };
   }
