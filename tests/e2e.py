@@ -179,7 +179,7 @@ def part_static():
         sw = r.read().decode()
     check("sw precaches app shell", "./index.html" in sw and "./vendor/pdf.min.js" in sw)
     check("sw precaches mp4 muxer", "./vendor/mp4-muxer.mjs" in sw)
-    check("sw cache is v1.4.1", "labs-tools-app-v1.4.1" in sw, sw[:120])
+    check("sw cache is v1.4.2", "labs-tools-app-v1.4.2" in sw, sw[:120])
 
     with urllib.request.urlopen(BASE + "/vendor/qrcode.min.js") as r:
         head = r.read(200).decode("utf-8", "ignore")
@@ -202,7 +202,7 @@ def part_ui(page):
     check("home spec strip is Korean", "도구" in home and "서버 전송" in home and "없음" in home, home[:200])
     check("home has no developer labels",
           not any(w in home for w in ("Offline Utility Suite", "TRANSFER", "INSTALL", "Index", "TOOLS")), home[:200])
-    check("home shows version 1.4.1", "v1.4.1" in home, home[-160:])
+    check("home shows version 1.4.2", "v1.4.2" in home, home[-160:])
     check("card tags are Korean", "[사진]" in home and "[영상]" in home and "[링크]" in home, home[:300])
     check("card tags keep NEW badge", "NEW" in home)
     shot(page, "01-home.png", True)
@@ -761,7 +761,7 @@ def part_compress(page):
         check("zip has 2 files", len(names) == 2, str(names))
         for n in names:
             blob = z.read(n)
-            check(f"{n} <= 2MB", len(blob) <= 2 * 1024 * 1024, str(len(blob)))
+            check(f"{n} <= 2,000,000 bytes", len(blob) <= 2_000_000, str(len(blob)))
             check(f"{n} image opens", Image.open(__import__("io").BytesIO(blob)).size[0] > 0)
     # A phone can share files natively; the 저장 icon must still download.
     stub_android_sharing(page)
@@ -772,6 +772,7 @@ def part_compress(page):
     one.save_as(opath)
     odata = open(opath, "rb").read()
     check("compress save downloads a file even with native sharing available", len(odata) > 0, str(len(odata)))
+    check("single preset download <= 2,000,000 bytes", len(odata) <= 2_000_000, str(len(odata)))
     check("compress save never opens the share sheet", share_calls(page) == 0, str(share_calls(page)))
     check("compress save keeps the -min name", "-min." in one.suggested_filename, one.suggested_filename)
     check("compress save tells the user it was saved", "저장했어요" in page.inner_text("#toast"), page.inner_text("#toast"))
@@ -791,9 +792,32 @@ def part_compress(page):
         check("preset png zip names", all(n.lower().endswith(".png") for n in names), str(names))
         for n in names:
             blob = z.read(n)
-            check(f"{n} png <= 2MB", len(blob) <= 2 * 1024 * 1024, str(len(blob)))
+            check(f"{n} PNG <= 2,000,000 bytes", len(blob) <= 2_000_000, str(len(blob)))
             im = Image.open(__import__("io").BytesIO(blob))
             check(f"{n} really PNG", im.format == "PNG", im.format)
+
+    # The old 2 MiB preset would accept this PNG at full size.
+    import io
+    import random
+    boundary = io.BytesIO()
+    Image.frombytes("RGB", (800, 745), random.Random(100).randbytes(800 * 745 * 3)).save(boundary, format="PNG")
+    page.click("#cz-clear")
+    page.click("#cz-preset")
+    page.set_input_files("#cz-file", {"name": "near-limit.png", "mimeType": "image/png", "buffer": boundary.getvalue()})
+    with page.expect_download() as dl:
+        page.locator("[data-save]").click()
+    manual_size = os.path.getsize(dl.value.path())
+    check("boundary control falls between decimal and binary limits", 2_000_000 < manual_size <= 2_097_152,
+          str(manual_size))
+
+    page.click("#cz-preset")
+    page.wait_for_selector(".item[data-fitted='1']")
+    with page.expect_download() as dl:
+        page.locator("[data-save]").click()
+    preset_size = os.path.getsize(dl.value.path())
+    check("preset shrinks boundary PNG below the decimal limit", 0 < preset_size <= 2_000_000,
+          str(preset_size))
+    check("preset shows the exact downloaded size", f"{preset_size:,}바이트" in page.inner_text(".item .sub"))
 
 
 # ---------------------------------------------------------------- pdf

@@ -6,7 +6,8 @@
   var U = window.Labs.util;
   var $ = U.$;
 
-  var TARGET_BYTES = 2097152; // 2 MB
+  var TARGET_BYTES = 2_000_000;
+  var TARGET_LABEL = '2MB (' + TARGET_BYTES.toLocaleString('ko-KR') + '바이트)';
   var MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
   var MAX_DIM = 8192;
 
@@ -30,7 +31,7 @@
       '<div class="panel">' +
       '<div class="panel-head"><h2>변환 설정</h2><span class="aside" id="cz-mode">수동 설정</span></div>' +
       '<button class="btn block" type="button" id="cz-preset">콘텐츠 규격 (JPG/PNG · 2MB 이하)</button>' +
-      '<p class="hint" id="cz-preset-hint">스카이파크·굿티브이 콘텐츠 입력 규격에 맞춰, 2MB 이하가 될 때까지 품질과 해상도를 자동으로 낮춥니다.</p>' +
+      '<p class="hint" id="cz-preset-hint">스카이파크·굿티브이 콘텐츠 입력 규격에 맞춰, ' + TARGET_LABEL + ' 이하가 될 때까지 품질과 해상도를 자동으로 낮춥니다.</p>' +
 
       '<div class="field" id="cz-format-field" style="margin-top:12px"><label>포맷</label>' +
       '<select id="cz-format">' +
@@ -76,7 +77,7 @@
     $('#cz-clear', root).addEventListener('click', function () {
       state.items.forEach(function (it) { if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl); });
       state.items = [];
-      render();
+      processAll();
     });
 
     async function addFiles(files) {
@@ -147,7 +148,7 @@
       return v;
     }
 
-    async function processItem(item) {
+    async function processItem(item, token) {
       var type = outputType(item);
       var cap = maxWidthFor();
       var baseScale = 1;
@@ -158,15 +159,18 @@
       var quality = parseInt(qualityEl.value, 10) / 100;
 
       try {
+        var output;
         if (state.preset) {
           // Step down quality, then resolution, until the file fits 2 MB.
           var scale = baseScale;
           var q = type === 'image/png' ? null : Math.min(0.92, quality + 0.1);
-          var last = null;
-          for (var attempt = 0; attempt < 16; attempt++) {
+          while (true) {
             var res = await renderTo(item.bmp, scale, type, q == null ? undefined : q);
-            last = res;
+            if (token !== state.running) return;
             if (res.blob.size <= TARGET_BYTES) break;
+            if (res.w === 1 && res.h === 1) {
+              throw new Error(TARGET_LABEL + ' 이하로 줄이지 못했어요.');
+            }
             if (type === 'image/png') {
               scale *= 0.8;
             } else if (q > 0.52) {
@@ -175,32 +179,38 @@
               q = 0.85;
               scale *= 0.82;
             }
-            if (scale < 0.12) break;
           }
-          item.out = {
-            blob: last.blob, w: last.w, h: last.h, type: type,
-            quality: q, fitted: last.blob.size <= TARGET_BYTES, target: TARGET_BYTES
+          output = {
+            blob: res.blob, w: res.w, h: res.h, type: type,
+            quality: q, fitted: true
           };
         } else {
           var r = await renderTo(item.bmp, baseScale, type, type === 'image/png' ? undefined : quality);
-          item.out = { blob: r.blob, w: r.w, h: r.h, type: type, quality: quality };
+          output = { blob: r.blob, w: r.w, h: r.h, type: type, quality: quality };
         }
+        if (token !== state.running) return;
+        item.out = output;
         item.error = null;
       } catch (e) {
+        if (token !== state.running) return;
         item.error = e.message || '변환 실패';
         item.out = null;
       }
     }
 
     async function processAll() {
-      if (!state.items.length) { render(); return; }
       var token = ++state.running;
       var queue = state.items.slice();
+      queue.forEach(function (item) {
+        item.out = null;
+        item.error = null;
+      });
       results.dataset.busy = '1';
       render();
       for (var i = 0; i < queue.length; i++) {
         if (token !== state.running) return; // superseded by a newer run
-        await processItem(queue[i]);
+        await processItem(queue[i], token);
+        if (token !== state.running) return;
         render();
       }
       if (token === state.running) results.dataset.busy = '0';
@@ -229,10 +239,10 @@
         } else if (it.out) {
           var pct = it.origSize ? Math.round((1 - it.out.blob.size / it.origSize) * 100) : 0;
           var dims = it.out.w + '×' + it.out.h;
-          sub = U.bytes(it.origSize) + ' → <b>' + U.bytes(it.out.blob.size) + '</b> ' +
+          var size = it.out.fitted ? it.out.blob.size.toLocaleString('ko-KR') + '바이트' : U.bytes(it.out.blob.size);
+          sub = U.bytes(it.origSize) + ' → <b>' + size + '</b> ' +
             '<span class="' + (pct >= 0 ? 'good' : 'warn') + '">(' + (pct >= 0 ? '-' : '+') + Math.abs(pct) + '%)</span> · ' + dims;
           if (it.out.fitted) sub += ' · <span class="good">2MB 이하</span>';
-          else if (it.out.target) sub += ' · <span class="warn">2MB 초과</span>';
         } else {
           sub = U.bytes(it.origSize) + ' · ' + it.origW + '×' + it.origH + ' 처리 중…';
         }
@@ -253,7 +263,7 @@
         '<div class="items">' + rows + '</div>' +
         (done.length ? '<p class="hint">전체 ' + U.bytes(origTotal) + ' → ' + U.bytes(outTotal) +
           (saved >= 0 ? ' · <b>' + saved + '% 절감</b>' : '') + '</p>' : '') +
-        (state.preset ? '<p class="hint">JPG/PNG로 2MB 이하가 되도록 자동 조정했습니다. 원본이 PNG면 투명도 유지를 위해 PNG로 저장합니다.</p>' : '') +
+        (state.preset ? '<p class="hint">파일마다 ' + TARGET_LABEL + ' 이하로 압축합니다. 포맷이 자동이면 PNG 원본은 투명도를 유지합니다.</p>' : '') +
         '</div>' +
         (done.length ? '<div class="sticky-actions">' +
           '<button class="btn primary block" type="button" id="cz-zip">ZIP으로 모두 저장</button>' +
@@ -306,8 +316,8 @@
       if (webpOpt) webpOpt.disabled = state.preset;
       if (state.preset && formatEl.value === 'webp') formatEl.value = 'original';
       presetHint.textContent = state.preset
-        ? '선택한 포맷(원본 유지는 원본에 맞춤)으로 2,097,152 bytes 이하가 될 때까지 품질과 해상도를 단계적으로 낮춥니다.'
-        : '스카이파크·굿티브이 콘텐츠 입력 규격에 맞춰, 2MB 이하가 될 때까지 품질과 해상도를 자동으로 낮춥니다.';
+        ? '선택한 포맷으로 ' + TARGET_LABEL + ' 이하가 될 때까지 품질과 해상도를 단계적으로 낮춥니다.'
+        : '스카이파크·굿티브이 콘텐츠 입력 규격에 맞춰, ' + TARGET_LABEL + ' 이하가 될 때까지 품질과 해상도를 자동으로 낮춥니다.';
       processAll();
     });
 

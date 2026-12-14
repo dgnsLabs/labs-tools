@@ -96,7 +96,7 @@
       '<section class="home">' +
       '<div class="hero">' +
       '<p class="hero-eyebrow"><span>오프라인 생활 도구</span><span class="rule"></span>' +
-      '<span class="hero-ver">v1.4.1</span></p>' +
+      '<span class="hero-ver">v1.4.2</span></p>' +
       '<h1>Labs Tools</h1>' +
       '<p>서버 없이, 폰에서 바로 쓰는 8가지 도구. 사진·PDF·링크·영상을 기기 안에서만 처리합니다.</p>' +
       '</div>' +
@@ -115,7 +115,7 @@
       '영상의 기본 변환 방식은 처음 사용할 때 인터넷 연결이 필요해요.</p>' +
       '<div id="install-slot"></div>' +
       '</div>' +
-      '<footer>v1.4.1 · 모든 변환은 이 브라우저 안에서만 이루어지며 파일은 어디에도 전송되지 않습니다.</footer>' +
+      '<footer>v1.4.2 · 모든 변환은 이 브라우저 안에서만 이루어지며 파일은 어디에도 전송되지 않습니다.</footer>' +
       '</section>';
   }
 

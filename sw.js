@@ -5,7 +5,7 @@
    ============================================================ */
 'use strict';
 
-var APP_CACHE = 'labs-tools-app-v1.4.1';
+var APP_CACHE = 'labs-tools-app-v1.4.2';
 var MEDIA_CACHE = 'labs-tools-media-v1';
 var KEEP = [APP_CACHE, MEDIA_CACHE];
 
